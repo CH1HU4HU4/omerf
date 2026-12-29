@@ -6,7 +6,7 @@ the current description. I'll apply every filled-in section to the
 `blurb` strings in `main.blood` (`projects()`), rebuild, and restart the
 site. You can also just reply in chat with edits in this same format.
 
-## i hate ai
+## ai might kill everyone
 
 ### haltasi
 current: Why ASI will probably kill everyone, and how to help stop it.
