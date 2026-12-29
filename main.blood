@@ -17,7 +17,7 @@ pub fn projects() -> Vec<Project> {
         Project { slug: "greytext", name: "greytext", blurb: "A skill that stops your agent adding filler text to every page it builds.", url: "https://greytext.vercel.app", folder: "building stuff w/ ai" },
         Project { slug: "songillion", name: "songillion", blurb: "krillion but with songs", url: "https://songillion.vercel.app", folder: "building stuff w/ ai" },
         Project { slug: "lyme", name: "lyme", blurb: "the best way to turn your freebie into a sharable card that collects emails on autopilot", url: "https://lyme.vercel.app", folder: "building stuff w/ ai" },
-        Project { slug: "homemadeaccess", name: "homemadeaccess", blurb: "access isn't supported on macos so i made my own", url: "https://homemadeaccess.vercel.app", folder: "building stuff w/ ai" },
+        Project { slug: "homemadeaccess", name: "homemadeaccess", blurb: "access isn't supported on macos so i made my own", url: "https://accessformac.vercel.app", folder: "building stuff w/ ai" },
         Project { slug: "flashy", name: "flashy", blurb: "let your agent create flashcards and review your progress via a cli", url: "https://flashy.vercel.app", folder: "building stuff w/ ai" },
         Project { slug: "snakemmo", name: "snakemmo", blurb: "slither.io clone but no bots and looks better", url: "https://snakemmo.vercel.app", folder: "building stuff w/ ai" },
         Project { slug: "clia", name: "clia", blurb: "skill to turn any product into a cli usable by coding agents", url: "https://cliaskill.vercel.app", folder: "building stuff w/ ai" },
