@@ -1,0 +1,271 @@
+namespace proto_ink
+
+/// Prototype 01 "ink": the right-hand space as a stable-fluids smoke
+/// simulation. Move the cursor to stir it, press to pour, click to burst.
+/// Run: `blood run prototypes/ink.blood` (PORT env overrides 8101).
+pub fn page_html() -> str {
+    r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omer — 01 ink</title>
+<style>
+*{box-sizing:border-box}
+html{background:#050505}
+body{margin:0;min-height:100vh;background:#050505;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;grid-template-columns:minmax(300px,48rem) 1fr;height:100vh;overflow:hidden}
+aside{padding:1.75rem 0 1rem 2rem;overflow:hidden}
+.root{font-size:1.7rem;letter-spacing:-.02em}
+.row{color:#a1a1aa;font-size:1.15rem;padding:.65rem 0}
+.row .sign{color:#f4f4f5;margin-right:.8rem}
+.row.dim{color:#52525b}
+main{position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.cap{position:absolute;right:1rem;bottom:.8rem;color:#e4e4e7;font-size:.72rem;letter-spacing:.08em;pointer-events:none;background:rgba(5,5,5,.55);padding:.35rem .6rem;border:1px solid #27272a}
+@media (max-width:900px){body{grid-template-columns:1fr;height:auto;overflow:visible}main{height:60vh;min-height:320px}aside{padding-right:2rem}}
+</style>
+</head>
+<body>
+<aside>
+<div class="root"><span class="sign">-</span> omer</div>
+<div style="margin-top:2.25rem">
+<div class="row"><span class="sign">+</span>greytext</div>
+<div class="row"><span class="sign">+</span>songillion</div>
+<div class="row"><span class="sign">+</span>lyme</div>
+<div class="row dim"><span class="sign">+</span>homemadeaccess</div>
+<div class="row dim"><span class="sign">+</span>flashy</div>
+<div class="row dim"><span class="sign">+</span>snakemmo</div>
+<div class="row dim"><span class="sign">+</span>clia</div>
+<div class="row dim"><span class="sign">+</span>haltasi</div>
+</div>
+</aside>
+<main id="stage">
+<canvas id="c"></canvas>
+<div class="cap">01 · INK — move to stir · hold to pour · click detonates</div>
+</main>
+<script>
+(function(){
+var cv=document.getElementById('c'), ctx=cv.getContext('2d');
+var stage=document.getElementById('stage');
+// ---- stable fluids (Stam, semi-Lagrangian) on a 128x128 typed-array grid ----
+var N=128, W=N+2, SIZE=W*W;
+function zeros(){return new Float32Array(SIZE)}
+var u=zeros(), v=zeros(), u0=zeros(), v0=zeros(), dens=zeros(), dens0=zeros();
+function IX(x,y){return x+W*y}
+function setBnd(b,x){
+  var y,x2;
+  for(y=1;y<=N;y++){
+    x2=IX(1,y); x[IX(0,y)]=b==1?-x[x2]:x[x2];
+    x2=IX(N,y); x[IX(N+1,y)]=b==1?-x[x2]:x[x2];
+  }
+  for(x2=1;x2<=N;x2++){
+    var y2=IX(x2,1); x[IX(x2,0)]=b==2?-x[y2]:x[y2];
+    y2=IX(x2,N); x[IX(x2,N+1)]=b==2?-x[y2]:x[y2];
+  }
+  x[IX(0,0)]=0.5*(x[IX(1,0)]+x[IX(0,1)]);
+  x[IX(N+1,0)]=0.5*(x[IX(N,0)]+x[IX(N+1,1)]);
+  x[IX(0,N+1)]=0.5*(x[IX(1,N+1)]+x[IX(0,N)]);
+  x[IX(N+1,N+1)]=0.5*(x[IX(N,N+1)]+x[IX(N+1,N)]);
+}
+function linSolve(b,x,x0,a,c){
+  var c1=1/(c+4*a), i,j;
+  for(var k=0;k<12;k++){
+    for(j=1;j<=N;j++)for(i=1;i<=N;i++){
+      x[IX(i,j)]=(x0[IX(i,j)]+a*(x[IX(i-1,j)]+x[IX(i+1,j)]+x[IX(i,j-1)]+x[IX(i,j+1)]))*c1;
+    }
+    setBnd(b,x);
+  }
+}
+function diffuse(b,x,x0,diff,dt){
+  var a=dt*diff*N*N;
+  linSolve(b,x,x0,a,1+a);
+}
+function advect(b,d,d0,uu,vv,dt){
+  var i0,j0,i1,j1,x,y,s0,s1,t0,t1,dt0=dt*N;
+  for(var j=1;j<=N;j++)for(var i=1;i<=N;i++){
+    x=i-dt0*uu[IX(i,j)]; y=j-dt0*vv[IX(i,j)];
+    if(x<0.5)x=0.5; if(x>N+0.5)x=N+0.5;
+    i0=x|0; i1=i0+1; t1=x-i0; t0=1-t1;
+    if(y<0.5)y=0.5; if(y>N+0.5)y=N+0.5;
+    j0=y|0; j1=j0+1; s1=y-j0; s0=1-s1;
+    d[IX(i,j)]=s0*(t0*d0[IX(i0,j0)]+t1*d0[IX(i1,j0)])+s1*(t0*d0[IX(i0,j1)]+t1*d0[IX(i1,j1)]);
+  }
+  setBnd(b,d);
+}
+function project(uu,vv,p,div){
+  var h=1/N, i,j;
+  for(j=1;j<=N;j++)for(i=1;i<=N;i++){
+    div[IX(i,j)]=-0.5*h*(uu[IX(i+1,j)]-uu[IX(i-1,j)]+vv[IX(i,j+1)]-vv[IX(i,j-1)]);
+    p[IX(i,j)]=0;
+  }
+  setBnd(0,div); setBnd(0,p);
+  linSolve(0,p,div,1,4);
+  for(j=1;j<=N;j++)for(i=1;i<=N;i++){
+    uu[IX(i,j)]-=0.5*(p[IX(i+1,j)]-p[IX(i-1,j)])/h;
+    vv[IX(i,j)]-=0.5*(p[IX(i,j+1)]-p[IX(i,j-1)])/h;
+  }
+  setBnd(1,uu); setBnd(2,vv);
+}
+function curlForce(strength){
+  var i,j,N2=1/N,C=curlForce._c;
+  for(j=2;j<=N-1;j++)for(i=2;i<=N-1;i++){
+    var dx=0.5*(v[IX(i,j+1)]-v[IX(i,j-1)]);
+    var dy=0.5*(u[IX(i+1,j)]-u[IX(i-1,j)]);
+    C[IX(i,j)]=(dy-dx)*N2*4;
+  }
+  for(j=2;j<=N-1;j++)for(i=2;i<=N-1;i++){
+    var fx=0.5*(Math.abs(C[IX(i,j+1)])-Math.abs(C[IX(i,j-1)]));
+    var fy=0.5*(Math.abs(C[IX(i+1,j)])-Math.abs(C[IX(i-1,j)]));
+    u[IX(i,j)]+=fx*strength; v[IX(i,j)]+=fy*strength;
+  }
+}
+curlForce._c=zeros();
+function velStep(dt){
+  curlForce(0.35);
+  var t=u;u=u0;u0=t; diffuse(1,u,u0,0.00008,dt);
+  t=v;v=v0;v0=t; diffuse(2,v,v0,0.00008,dt);
+  project(u,v,u0,v0);
+  t=u;u=u0;u0=t; t=v;v=v0;v0=t;
+  advect(1,u,u0,u0,v0,dt); advect(2,v,v0,u0,v0,dt);
+  project(u,v,u0,v0);
+  for(var ci=0;ci<SIZE;ci++){
+    if(!(u[ci]>-40&&u[ci]<40))u[ci]=0;
+    if(!(v[ci]>-40&&v[ci]<40))v[ci]=0;
+    if(!(dens[ci]>=0))dens[ci]=0;
+    if(dens[ci]>60)dens[ci]=60;
+  }
+}
+function densStep(dt){
+  var t=dens;dens=dens0;dens0=t; diffuse(0,dens,dens0,0.00002,dt);
+  t=dens;dens=dens0;dens0=t; advect(0,dens,dens0,u,v,dt);
+}
+function addDye(cx,cy,r,amount){
+  for(var j=Math.max(1,cy-r);j<=Math.min(N,cy+r);j++)for(var i=Math.max(1,cx-r);i<=Math.min(N,cx+r);i++){
+    var d2=(i-cx)*(i-cx)+(j-cy)*(j-cy);
+    if(d2<=r*r)dens[IX(i,j)]+=amount*(1-d2/(r*r));
+  }
+}
+function addForce(cx,cy,r,fx,fy){
+  for(var j=Math.max(1,cy-r);j<=Math.min(N,cy+r);j++)for(var i=Math.max(1,cx-r);i<=Math.min(N,cx+r);i++){
+    var d2=(i-cx)*(i-cx)+(j-cy)*(j-cy);
+    if(d2<=r*r){var w=1-d2/(r*r);u[IX(i,j)]+=fx*w;v[IX(i,j)]+=fy*w;}
+  }
+}
+// ---- render: tiny offscreen ImageData blown up smoooth ----
+var off=document.createElement('canvas'); off.width=N; off.height=N;
+var octx=off.getContext('2d');
+var img=octx.createImageData(N,N);
+function render(){
+  var px=img.data;
+  for(var j=1;j<=N;j++)for(var i=1;i<=N;i++){
+    var d=dens[IX(i,j)];
+    var g=d<0?0:(d>1.7?255:(d*84)|0);
+    var o=((j-1)*N+(i-1))*4;
+    px[o]=g*0.92; px[o+1]=g*0.97; px[o+2]=g; px[o+3]=255;
+  }
+  octx.putImageData(img,0,0);
+  ctx.fillStyle='#050505'; ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(off,0,0,cv.width,cv.height);
+}
+function resize(){
+  var r=stage.getBoundingClientRect();
+  var dpr=Math.min(window.devicePixelRatio||1,1.5);
+  cv.width=Math.max(2,Math.round(r.width*dpr));
+  cv.height=Math.max(2,Math.round(r.height*dpr));
+}
+window.addEventListener('resize',resize); resize();
+// ---- interaction ----
+var px=-1,py=-1,lx=0,ly=0,down=false,touched=false,lastT=0;
+function toGrid(e){
+  var r=cv.getBoundingClientRect();
+  return {x:Math.round((e.clientX-r.left)/r.width*N), y:Math.round((e.clientY-r.top)/r.height*N)};
+}
+cv.addEventListener('pointermove',function(e){
+  touched=true;
+  var g=toGrid(e);
+  if(px>=0){
+    var fx=(g.x-px)*0.5, fy=(g.y-py)*0.5;
+    addForce(g.x,g.y,4,fx,fy);
+    addDye(g.x,g.y,3,down?14:6);
+  }
+  px=g.x; py=g.y;
+});
+cv.addEventListener('pointerdown',function(e){
+  touched=true; down=true; cv.setPointerCapture(e.pointerId);
+  var g=toGrid(e); px=g.x; py=g.y;
+  addDye(g.x,g.y,5,40);
+});
+window.addEventListener('pointerup',function(){down=false});
+cv.addEventListener('dblclick',function(e){
+  var g=toGrid(e), R=16, i,j;
+  for(j=1;j<=N;j++)for(i=1;i<=N;i++){
+    var dx=i-g.x, dy=j-g.y, d=Math.sqrt(dx*dx+dy*dy);
+    if(d<R&&d>0.01){var f=(1-d/R)*26;u[IX(i,j)]+=dx/d*f;v[IX(i,j)]+=dy/d*f;dens[IX(i,j)]+=8*(1-d/R);}
+  }
+});
+// ---- main loop with an autonomous lissajous stirrer until first touch ----
+function frame(t){
+  requestAnimationFrame(frame);
+  var dt=Math.min(0.032,(t-lastT)/1000||0.016); lastT=t;
+  if(!touched){
+    var tt=t*0.00022;
+    var cx=Math.round(N/2+Math.cos(tt)*N*0.26), cy=Math.round(N/2+Math.sin(tt*1.7)*N*0.24);
+    addForce(cx,cy,5,Math.cos(tt+1.57)*2.0,Math.sin(tt*1.7+1.57)*2.0);
+    addDye(cx,cy,3,4.5);
+    if((t|0)%900<17)addDye(Math.round(N/2),Math.round(N*0.8),4,4);
+  }
+  velStep(0.12); densStep(0.12);
+  render();
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
+"#
+}
+
+pub fn http_response(body: str) -> str {
+    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${std.bytes.of_str(body).len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn answer(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let _ = std.sys.Net.recv_upto(client, mut rx, 8192)?
+    let request = rx.to_str()?
+    std.sys.Net.send(client, http_response(page_html()))?
+}
+
+pub fn serve(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    loop {
+        let client = std.sys.Net.accept(listener)?
+        let _ = try {
+            answer(move client)?
+            ()
+        } catch {
+            std.sys.IoError { .. } => (),
+            std.Malformed { .. } => (),
+        }
+    }
+}
+
+pub fn port() -> u64 needs { std.sys.Env } {
+    let text = std.sys.Env.var("PORT") ?? "8101"
+    let n = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 8101, std.Overflow {} => 8101 }
+    if n == 0 || n > 65535 { 8101 } else { n }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+    let p = port()
+    std.sys.Stdio.eprintln("proto ink: serving on http://localhost:$p")
+    try {
+        serve(p.to_u16())?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

@@ -1,0 +1,610 @@
+namespace proto_ribbon
+
+/// Prototype 07 "ribbon": a stream of metallic silver liquid particles flowing
+/// top to bottom, blobbing together into a thick ribbon. Hovering
+/// waves through it; holding the mouse dams it and splits the stream.
+/// Run: `blood run prototypes/ribbon.blood` (PORT env overrides 8107).
+pub fn page_html() -> str {
+    r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omer — 07 ribbon</title>
+<style>
+*{box-sizing:border-box}
+html{background:#050505}
+body{margin:0;min-height:100vh;background:#050505;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;grid-template-columns:minmax(300px,48rem) 1fr;height:100vh;overflow:hidden}
+aside{padding:1.75rem 0 1rem 2rem;overflow:hidden}
+.root{font-size:1.7rem;letter-spacing:-.02em}
+.row{color:#a1a1aa;font-size:1.15rem;padding:.65rem 0}
+.row .sign{color:#f4f4f5;margin-right:.8rem}
+.row.dim{color:#52525b}
+main{position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:auto}
+.cap{position:absolute;right:1rem;top:.8rem;color:#e4e4e7;font-size:.72rem;letter-spacing:.08em;pointer-events:none;background:rgba(5,5,5,.55);padding:.35rem .6rem;border:1px solid #27272a}
+.menu{position:absolute;left:1rem;bottom:.8rem;display:flex;gap:.4rem;flex-wrap:wrap;max-width:70%}
+.menu button{font:inherit;font-size:.72rem;letter-spacing:.06em;background:rgba(5,5,5,.6);color:#a1a1aa;border:1px solid #27272a;padding:.35rem .6rem;cursor:pointer}
+.menu button:hover{color:#fff}
+.menu button.on{background:#e4e4e7;color:#050505;border-color:#e4e4e7}
+@media (max-width:900px){body{grid-template-columns:1fr;height:auto;overflow:visible}main{height:60vh;min-height:320px}aside{padding-right:2rem}}
+</style>
+</head>
+<body>
+<aside>
+<div class="root"><span class="sign">-</span> omer</div>
+<div style="margin-top:2.25rem">
+<div class="row"><span class="sign">+</span>greytext</div>
+<div class="row"><span class="sign">+</span>songillion</div>
+<div class="row"><span class="sign">+</span>lyme</div>
+<div class="row dim"><span class="sign">+</span>homemadeaccess</div>
+<div class="row dim"><span class="sign">+</span>flashy</div>
+<div class="row dim"><span class="sign">+</span>snakemmo</div>
+<div class="row dim"><span class="sign">+</span>clia</div>
+<div class="row dim"><span class="sign">+</span>haltasi</div>
+</div>
+</aside>
+<main id="stage">
+<canvas id="c"></canvas>
+<div class="menu" id="menu">
+<button data-m="0">01 original</button>
+<button data-m="1" class="on">02 steady</button>
+<button data-m="2">03 matte</button>
+<button data-m="3">04 mirror</button>
+<button data-m="4">05 neon</button>
+<button data-m="5">06 liquid metal</button>
+</div>
+<div class="cap">07 · RIBBON — hover to wave · hold to dam</div>
+</main>
+<script>
+(function(){
+var cv=document.getElementById('c'), ctx=cv.getContext('2d'), stage=document.getElementById('stage');
+var W=0,H=0,halfW=52;
+// ---- red liquid: soft-blob particles, cohesion springs + viscosity ----
+var N=window.innerWidth<900?1800:3200;
+var px=new Float32Array(N), py=new Float32Array(N);
+var vx=new Float32Array(N), vy=new Float32Array(N);
+var ax=new Float32Array(N), ay=new Float32Array(N);
+var HINT=20;
+var gw=0,gh=0,head=new Int32Array(0),next=new Int32Array(N);
+var simT=0, shedT=1.5;
+var strandSign=new Float32Array(N);
+for(var sti=0;sti<N;sti++)strandSign[sti]=(sti%2===0)?-1:1;
+var curMode=2,modeTo=2,blendT=1,_pcx=0,_phw=50;
+// lighting presets: same ribbon/physics, different light response only
+var litMode=1;
+var LIT=[
+ {tbI:.62,tbM:.35,dW:0,tight:140,tS:1.0,bS:.35,sssS:1.0,frS:1.0,irS:1.0,envS:1.0,exp:1.14,sat:1.5,seam:.8,lumF:.25},
+ {tbI:.78,tbM:.45,dW:.65,tight:52,tS:.75,bS:.35,sssS:1.0,frS:1.0,irS:1.0,envS:1.0,exp:1.14,sat:1.5,seam:.86,lumF:.25},
+ {tbI:.80,tbM:.50,dW:.7,tight:12,tS:.25,bS:.12,sssS:.35,frS:.4,irS:.35,envS:.3,exp:1.05,sat:1.25,seam:.9,lumF:.32},
+ {tbI:.70,tbM:.40,dW:.5,tight:140,tS:1.15,bS:.3,sssS:1.3,frS:1.15,irS:1.1,envS:1.3,exp:1.18,sat:1.6,seam:.82,lumF:.10},
+ {tbI:.75,tbM:.45,dW:.6,tight:36,tS:.9,bS:.5,sssS:1.6,frS:1.2,irS:1.35,envS:1.2,exp:1.3,sat:1.9,seam:.85,lumF:.25},
+ {tbI:.75,tbM:.45,dW:.6,tight:140,tS:1.2,bS:.25,sssS:.8,frS:1.3,irS:.05,envS:2.0,exp:1.15,sat:.35,seam:.82,lumF:.06}
+];
+var strandOf=new Int16Array(N);
+function refreshStrands(){for(var ri=0;ri<N;ri++)strandOf[ri]=strandId(modeTo,ri);}
+// per-strand root character: weave frequency/phase/amplitude/width, hashed
+var SMAX=16;
+var sFreq=new Float32Array(SMAX), sPhase=new Float32Array(SMAX);
+var sAmp=new Float32Array(SMAX), sWid=new Float32Array(SMAX);
+var sTintR=new Float32Array(SMAX), sTintG=new Float32Array(SMAX), sTintB=new Float32Array(SMAX);
+function hashN(n){var v=Math.sin(n*127.1+311.7)*43758.5453; return v-Math.floor(v);}
+for(var sti2=0;sti2<SMAX;sti2++){
+  sFreq[sti2]=0.008+hashN(sti2*3+1)*0.010;
+  sPhase[sti2]=hashN(sti2*3+2)*6.283;
+  sAmp[sti2]=0.030+hashN(sti2*3+3)*0.035;
+  sWid[sti2]=0.30+hashN(sti2*5+7)*0.28;
+  sTintR[sti2]=0.82+0.30*hashN(sti2*3+11);
+  sTintG[sti2]=0.82+0.30*hashN(sti2*3+12);
+  sTintB[sti2]=0.82+0.32*hashN(sti2*3+13);
+}
+// Flow patterns: centreline + half-width as a function of a downward-
+// travelling coordinate, so the shapes pour down with the stream itself.
+function strandCount(mode){
+  return 2;
+}
+function strandId(mode,i){
+  var c=strandCount(mode);
+  return c<=1?0:i%c;
+}
+function depthOf(mode,sid,y){
+  var zw=Math.sin((y-simT*185)*0.016);
+  return (sid===0?zw:-zw)*1.2;
+}
+function sstep(a,b,x){
+  var t=Math.max(0,Math.min(1,(x-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+function patternAt(mode,i,y){
+  // the one braid: 2 strands twisting around each other, travelling downward
+  var yy=y-simT*185;
+  _pcx=W/2+strandSign[i]*Math.sin(yy*0.016)*W*0.075;
+  _phw=halfW*0.48;
+}
+function gauss(){return (Math.random()+Math.random()+Math.random()-1.5)/1.5;}
+function spawnTop(i){
+  var frac=(i*0.6180339)%1;
+  patternAt(modeTo,i,0);
+  px[i]=_pcx+(frac*2-1)*_phw*0.92;
+  py[i]=-6-frac*26;
+  vx[i]=(Math.random()-.5)*24;
+  vy[i]=140+Math.random()*40;
+}
+function prefill(){
+  for(var i=0;i<N;i++){
+    var y=Math.random()*H;
+    patternAt(2,i,y);
+    px[i]=_pcx+gauss()*_phw*0.35;
+    py[i]=y;
+    vx[i]=-strandSign[i]*Math.cos(y*0.016)*W*0.22+gauss()*10;
+    vy[i]=165+Math.random()*35;
+  }
+}
+function rebuildGrid(){
+  var needW=Math.ceil(W/HINT)+2, needH=Math.ceil(H/HINT)+2;
+  if(needW!==gw||needH!==gh){
+    gw=needW; gh=needH;
+    head=new Int32Array(gw*gh);
+  }
+  head.fill(-1);
+  for(var i=0;i<N;i++){
+    var cx=Math.max(0,Math.min(gw-1,(px[i]/HINT)|0));
+    var cy=Math.max(0,Math.min(gh-1,(py[i]/HINT)|0));
+    var idx=cy*gw+cx;
+    next[i]=head[idx]; head[idx]=i;
+  }
+}
+// ---- renderer: stippled glossy scarlet liquid on black ----
+// Particles splat into a half-res density field; per-cell shading fakes a
+// lit tube (light from top-left), then a Bayer halftone punches the black
+// stipple grain through the red exactly like the reference still.
+var DW=0,DH=0,fsc=0.5,kw=1,RB=4,blurDiv=9,gradOff=4,dens=null,densB=null,densPrev=null,depthF=null,depthPrev=null,winF=null,prevWin=null,grain=null,offc=null,octx=null,img=null;
+var kernel=[];
+for(var kdy=-4;kdy<=4;kdy++)for(var kdx=-4;kdx<=4;kdx++){
+  var kd2=kdx*kdx+kdy*kdy;
+  if(kd2<=16)kernel.push({dx:kdx,dy:kdy,w:Math.exp(-kd2/11)});
+}
+var BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+function allocField(){
+  var dprC=Math.min(window.devicePixelRatio||1,1.5);
+  var qsc=dprC*0.42;
+  DW=Math.max(2,Math.round(W*qsc)); DH=Math.max(2,Math.round(H*qsc));
+  fsc=DW/W;
+  kw=(fsc*2)*(fsc*2)*(4200/N)*1.38;
+  gradOff=Math.max(2,Math.round(8*fsc));
+  RB=Math.max(2,Math.round(8*fsc));
+  blurDiv=2*RB+1;
+  dens=new Float32Array(DW*DH);
+  densB=new Float32Array(DW*DH);
+  densPrev=new Float32Array(DW*DH);
+  depthF=new Float32Array(DW*DH);
+  depthPrev=new Float32Array(DW*DH);
+  winF=new Int16Array(DW*DH);
+  prevWin=new Int16Array(DW*DH).fill(-1);
+  grain=new Float32Array(DW*DH);
+  for(var gi=0;gi<DW*DH;gi++){
+    var hh=(gi*374761393)^((gi>>3)*668265263);
+    hh=(hh^(hh>>13))*1274126177;
+    grain[gi]=((hh>>16)&1023)/1024;
+  }
+  offc=document.createElement('canvas'); offc.width=DW; offc.height=DH;
+  octx=offc.getContext('2d');
+  img=octx.createImageData(DW,DH);
+}
+// ---- pointer: hover = wake, hold = dam ----
+var mx=-9999,my=-9999,mvx=0,mvy=0,lastMoveT=0,down=false,holdT=0,inside=false,auraR=0;
+function toPanel(e){
+  var r=cv.getBoundingClientRect();
+  return {x:e.clientX-r.left,y:e.clientY-r.top};
+}
+cv.addEventListener('pointermove',function(e){
+  var p=toPanel(e), now=performance.now();
+  var dtm=Math.max(1,now-lastMoveT);
+  mvx=Math.max(-1200,Math.min(1200,(p.x-mx)/dtm*1000));
+  mvy=Math.max(-1200,Math.min(1200,(p.y-my)/dtm*1000));
+  mx=p.x; my=p.y; lastMoveT=now; inside=true;
+});
+cv.addEventListener('pointerdown',function(e){
+  var p=toPanel(e); mx=p.x; my=p.y; inside=true;
+  down=true; holdT=0;
+});
+window.addEventListener('pointerup',function(){down=false});
+cv.addEventListener('pointerleave',function(){inside=false});
+function obstacleR(){return auraR;}
+function substep(dt){
+  ax.fill(0); ay.fill(0);
+  if(blendT<1){blendT=Math.min(1,blendT+dt*0.7); if(blendT>=1)curMode=modeTo;}
+  var i;
+  // the current: gravity toward terminal flow + pull back to the centreline
+  for(i=0;i<N;i++){
+    if(py[i]>H+24)spawnTop(i);
+    patternAt(curMode,i,py[i]);
+    var cxm=_pcx, chw=_phw;
+    if(blendT<1){
+      patternAt(modeTo,i,py[i]);
+      var bs=blendT*blendT*(3-2*blendT);
+      cxm+=(_pcx-cxm)*bs; chw+=(_phw-chw)*bs;
+    }
+    var dx=px[i]-cxm, adx=Math.abs(dx);
+    ax[i]+=-dx*2.5-(adx>chw?(adx-chw)*70*(dx>0?1:-1):0);
+    ax[i]+=Math.sin(py[i]*0.015+simT*1.1+px[i]*0.01)*3;
+    ay[i]+=100+(160-vy[i])*2.0;
+  }
+  // hover wake: the cursor drags the surface with it
+  if(inside&&!down&&performance.now()-lastMoveT<120){
+    for(i=0;i<N;i++){
+      var wx=px[i]-mx, wy=py[i]-my, wd2=wx*wx+wy*wy;
+      if(wd2<14400){
+        var wd=Math.sqrt(wd2), fall=1-wd/120;
+        ax[i]+=mvx*fall*fall*7;
+        ay[i]+=mvy*fall*fall*7;
+      }
+    }
+  }
+  // liquid body: cohesion springs + viscosity between near neighbours
+  rebuildGrid();
+  var h2=HINT*HINT;
+  for(i=0;i<N;i++){
+    var cx=Math.max(0,Math.min(gw-1,(px[i]/HINT)|0));
+    var cy=Math.max(0,Math.min(gh-1,(py[i]/HINT)|0));
+    var sidI=strandOf[i];
+    for(var gy2=cy-1;gy2<=cy+1;gy2++){
+      if(gy2<0||gy2>=gh)continue;
+      for(var gx2=cx-1;gx2<=cx+1;gx2++){
+        if(gx2<0||gx2>=gw)continue;
+        for(var j=head[gy2*gw+gx2];j>=0;j=next[j]){
+          if(j===i)continue;
+          if(strandOf[j]!==sidI)continue;
+          var ddx=px[i]-px[j], ddy=py[i]-py[j], r2=ddx*ddx+ddy*ddy;
+          if(r2>=h2||r2<0.0001)continue;
+          var r=Math.sqrt(r2), ux=ddx/r, uy=ddy/r;
+          var q=1-r/HINT;
+          var spring;
+          if(r>8.5){spring=2.5*(r-8.5)*q;if(spring>18)spring=18;}
+          else{spring=520*(r-8.5)*q;if(spring<-2200)spring=-2200;}
+          ax[i]-=ux*spring; ay[i]-=uy*spring;
+          var visc=1.2*q;
+          ax[i]+=(vx[j]-vx[i])*visc;
+          ay[i]+=(vy[j]-vy[i])*visc;
+        }
+      }
+    }
+  }
+  // integrate, clamp, hold the walls
+  for(i=0;i<N;i++){
+    vx[i]+=ax[i]*dt; vy[i]+=ay[i]*dt;
+    var sp=Math.sqrt(vx[i]*vx[i]+vy[i]*vy[i]);
+    if(sp>950){vx[i]*=950/sp;vy[i]*=950/sp;}
+    px[i]+=vx[i]*dt; py[i]+=vy[i]*dt;
+    if(px[i]<6){px[i]=6;vx[i]=Math.abs(vx[i])*.4;}
+    if(px[i]>W-6){px[i]=W-6;vx[i]=-Math.abs(vx[i])*.4;}
+  }
+  // the dam: nothing flows through the held disc, it splits around it
+  if(auraR>1&&inside){
+    var R=obstacleR();
+    for(i=0;i<N;i++){
+      var ox=px[i]-mx, oy=py[i]-my, od=Math.sqrt(ox*ox+oy*oy);
+      if(od<R+6&&od>0.01){
+        var nx=ox/od, ny=oy/od;
+        px[i]=mx+nx*(R+6); py[i]=my+ny*(R+6);
+        var vn=vx[i]*nx+vy[i]*ny;
+        if(vn<0){vx[i]-=vn*nx*1.15;vy[i]-=vn*ny*1.15;}
+        // steer around: tangential flow, biased downward past the dam
+        var txv=-ny, tyv=nx;
+        if(tyv<0){txv=-txv;tyv=-tyv;}
+        vx[i]+=txv*300*dt; vy[i]+=tyv*300*dt;
+      }
+    }
+  }
+}
+function render(){
+  ctx.globalCompositeOperation='source-over';
+  ctx.fillStyle='#050505';
+  ctx.fillRect(0,0,W,H);
+  if(!dens)return;
+  dens.fill(0); depthF.fill(-1e9); winF.fill(-1);
+  // pass 1: frontmost strand per cell (tight depth footprint)
+  for(var i=0;i<N;i++){
+    if(py[i]<-24||py[i]>H+24)continue;
+    var sid1=strandOf[i];
+    var pz1=depthOf(modeTo,sid1,py[i]);
+    var gx0=Math.round(px[i]*fsc), gy0=Math.round(py[i]*fsc);
+    for(var dy1=-2;dy1<=2;dy1++)for(var dx1=-2;dx1<=2;dx1++){
+      if(dx1*dx1+dy1*dy1>4)continue;
+      var xx1=gx0+dx1, yy1=gy0+dy1;
+      if(xx1<0||yy1<0||xx1>=DW||yy1>=DH)continue;
+      var di1=yy1*DW+xx1;
+      if(pz1>depthF[di1]){depthF[di1]=pz1; winF[di1]=sid1;}
+    }
+  }
+  // pass 2: density only from the winning (front) strand at each cell,
+  // so overlapping roots occlude instead of merging into one mass
+  for(var i2=0;i2<N;i2++){
+    if(py[i2]<-24||py[i2]>H+24)continue;
+    var sid2=strandOf[i2];
+    var pz2=depthOf(modeTo,sid2,py[i2]);
+    var gx2=Math.round(px[i2]*fsc), gy2=Math.round(py[i2]*fsc);
+    for(var k=0;k<kernel.length;k++){
+      var kk=kernel[k];
+      var xx=gx2+kk.dx, yy=gy2+kk.dy;
+      if(xx<0||yy<0||xx>=DW||yy>=DH)continue;
+      var di2=yy*DW+xx;
+      if(winF[di2]===sid2||pz2>depthF[di2]-0.35)dens[di2]+=kk.w*kw;
+    }
+  }
+  // temporal smoothing: low-pass the density so surface normals stop
+  // jittering frame to frame (that jitter read as lighting flicker)
+  if(densPrev&&densPrev.length===dens.length){
+    var LP=LIT[litMode];
+    var tbP=(performance.now()-lastMoveT<120)?LP.tbM:LP.tbI, tbC=1-tbP;
+    for(var ti=0;ti<dens.length;ti++){
+      if(winF[ti]!==prevWin[ti]){prevWin[ti]=winF[ti]; densPrev[ti]=dens[ti]; continue;}
+      var tv=densPrev[ti]*tbP+dens[ti]*tbC;
+      dens[ti]=tv; densPrev[ti]=tv;
+    }
+  }
+  // separable box blur via sliding window: identical output to the naive
+  // 2RB+1-tap version at a fraction of the cost (potato insurance)
+  var by, bx, bo, brow, run, aIn, aOut;
+  for(by=0;by<DH;by++){
+    brow=by*DW; run=0;
+    for(bo=-RB;bo<=RB;bo++){var bxx=bo<0?0:(bo>=DW?DW-1:bo); run+=dens[brow+bxx];}
+    for(bx=0;bx<DW;bx++){
+      densB[brow+bx]=run/blurDiv;
+      aIn=bx+RB+1; if(aIn>=DW)aIn=DW-1;
+      aOut=bx-RB; if(aOut<0)aOut=0;
+      run+=dens[brow+aIn]-dens[brow+aOut];
+    }
+  }
+  for(bx=0;bx<DW;bx++){
+    run=0;
+    for(bo=-RB;bo<=RB;bo++){var byy=bo<0?0:(bo>=DH?DH-1:bo); run+=densB[byy*DW+bx];}
+    for(by=0;by<DH;by++){
+      dens[by*DW+bx]=run/blurDiv;
+      aIn=by+RB+1; if(aIn>=DH)aIn=DH-1;
+      aOut=by-RB; if(aOut<0)aOut=0;
+      run+=densB[aIn*DW+bx]-densB[aOut*DW+bx];
+    }
+  }
+  // depth field gets the same sliding blur (via the grain scratch buffer);
+  // empty cells floor at -1.6 first so shadow sampling stays stable
+  for(var di3=0;di3<depthF.length;di3++){if(depthF[di3]<-100)depthF[di3]=-1.6;}
+  for(by=0;by<DH;by++){
+    brow=by*DW; run=0;
+    for(bo=-RB;bo<=RB;bo++){var bxx3=bo<0?0:(bo>=DW?DW-1:bo); run+=depthF[brow+bxx3];}
+    for(bx=0;bx<DW;bx++){
+      grain[brow+bx]=run/blurDiv;
+      aIn=bx+RB+1; if(aIn>=DW)aIn=DW-1;
+      aOut=bx-RB; if(aOut<0)aOut=0;
+      run+=depthF[brow+aIn]-depthF[brow+aOut];
+    }
+  }
+  for(bx=0;bx<DW;bx++){
+    run=0;
+    for(bo=-RB;bo<=RB;bo++){var byy3=bo<0?0:(bo>=DH?DH-1:bo); run+=grain[byy3*DW+bx];}
+    for(by=0;by<DH;by++){
+      depthF[by*DW+bx]=run/blurDiv;
+      aIn=by+RB+1; if(aIn>=DH)aIn=DH-1;
+      aOut=by-RB; if(aOut<0)aOut=0;
+      run+=grain[aIn*DW+bx]-grain[aOut*DW+bx];
+    }
+  }
+  // temporal smoothing for depth too: stable shadow/layer cues frame to frame
+  for(var di4=0;di4<depthF.length;di4++){
+    var dv4=depthPrev[di4]*LP.dW+depthF[di4]*(1-LP.dW);
+    depthF[di4]=dv4; depthPrev[di4]=dv4;
+  }
+  var data=img.data;
+  for(var y=0;y<DH;y++){
+    var row=y*DW;
+    var yU=y>0?row-DW:row, yD=y<DH-1?row+DW:row;
+    for(var x=0;x<DW;x++){
+      var idx=row+x;
+      var d=dens[idx];
+      var o=idx*4;
+      if(d<0.62){data[o+3]=0;continue;}
+      // heightfield normals from the blurred density (the ribbon as a tube)
+      var xm=x-gradOff; if(xm<0)xm=0;
+      var xp=x+gradOff; if(xp>=DW)xp=DW-1;
+      var yu=y-gradOff; if(yu<0)yu=0;
+      var yd=y+gradOff; if(yd>=DH)yd=DH-1;
+      var gx=(dens[row+xp]-dens[row+xm])*0.95;
+      var gy=(dens[yd*DW+x]-dens[yu*DW+x])*0.95;
+      var inv=1/Math.sqrt(gx*gx+gy*gy+1);
+      var nx=-gx*inv, ny=-gy*inv, nz=inv;
+      // key light from top-left-front; wrap diffuse fakes subsurface bleed
+      var ndl=nx*-0.52+ny*-0.72+nz*0.62;
+      var diff=Math.max(0,Math.min(1,(ndl+0.45)/1.45));
+      var ndh=Math.max(0,(nx*-0.52+ny*-0.72+nz*1.62)*0.54);
+      var ndh2=ndh*ndh, ndh4=ndh2*ndh2, ndh8=ndh4*ndh4;
+      var specBroad=ndh8*ndh8;
+      var specTight;
+      if(LP.tight===140)specTight=specBroad*specBroad*specBroad*specBroad*specBroad*specBroad*specBroad*ndh8*ndh4;
+      else if(LP.tight===36)specTight=specBroad*specBroad*ndh4;
+      else if(LP.tight===12)specTight=ndh8*ndh4;
+      else specTight=specBroad*specBroad*specBroad*ndh4;
+      var fz=1-Math.max(0,nz);
+      var fres=fz*fz*fz;
+      var dn=Math.max(0,Math.min(1,d*0.42));
+      var thin=Math.max(0,1-dn*1.25);
+      var ao=0.45+0.55*dn;
+      var lum0=LP.lumF+0.92*diff;
+      var r=175*lum0*ao+14;
+      var g=182*lum0*ao+15;
+      var b=205*lum0*ao+18;
+      // thin edges catch the light like polished metal rims
+      var sss=Math.pow(diff,1.6)*thin;
+      r+=110*sss*LP.sssS; g+=120*sss*LP.sssS; b+=145*sss*LP.sssS;
+      // broad sheen under the sharp highlight: brushed-metal body
+      r+=(255-r)*specBroad*LP.bS; g+=(230-g)*specBroad*LP.bS; b+=(255-b)*specBroad*LP.bS;
+      var sp=specTight*LP.tS;
+      if(sp>1)sp=1;
+      r+=(255-r)*sp; g+=(255-g)*sp; b+=(255-b)*sp;
+      // fresnel: shiny metal reflects hardest at grazing angles along the silhouette
+      var fr=fres*thin*LP.frS;
+      r+=(255-r)*fr; g+=(250-g)*fr; b+=(255-b)*fr;
+      // thin-film iridescence: spectral pastel sweeping with reflection angle, like a CD
+      var iridT=fres*2.2+(nx*0.8+ny*0.6);
+      var iCos=Math.cos(6.283*iridT), iSin=Math.sin(6.283*iridT);
+      var tR=195+(iCos*0.5)*190;
+      var tG=195+((-0.5*iCos-0.866*iSin)*0.5)*190;
+      var tB=205+((-0.5*iCos+0.866*iSin)*0.5)*190;
+      var ia=Math.min(1,(Math.max(specBroad,sp)+fr)*0.85*LP.irS);
+      r+=(tR-r)*ia; g+=(tG-g)*ia; b+=(tB-b)*ia;
+      r+=(tR-r)*0.18*LP.irS; g+=(tG-g)*0.18*LP.irS; b+=(tB-b)*0.18*LP.irS;
+      // fake studio environment reflection: bright sky band, dark horizon stripe
+      var ry=2*ny*nz;
+      var envE=0.5+0.5*ry;
+      var envB=(60+240*Math.pow(Math.max(0,envE),1.6)-64*Math.exp(-((envE-0.52)*(envE-0.52))/0.015))*LP.envS;
+      var refAmt=Math.min(1,Math.max(specBroad,Math.max(sp,fr)))*0.5;
+      r+=((envB*tR*0.013)-r)*refAmt;
+      g+=((envB*tG*0.013)-g)*refAmt;
+      b+=((envB*tB*0.013)-b)*refAmt;
+      // layer interaction without merging: a closer strand toward the
+      // light (up-left) casts shadow on this surface; back layers sit
+      // slightly darker than front ones for depth separation
+      var ownZ=depthF[idx];
+      var sh=0;
+      var sx1=x-5, sy1=y-7;
+      if(sx1>=0&&sy1>=0){
+        var dz1=depthF[sy1*DW+sx1]-ownZ;
+        if(dz1>0.25)sh=Math.max(sh,Math.min(1,(dz1-0.25)*1.3));
+      }
+      var sx2=x-10, sy2=y-14;
+      if(sx2>=0&&sy2>=0){
+        var dz2=depthF[sy2*DW+sx2]-ownZ;
+        if(dz2>0.25)sh=Math.max(sh,Math.min(1,(dz2-0.25)*1.1)*0.8);
+      }
+      var zshade=0.74+0.26*Math.max(0,Math.min(1,ownZ*0.5+0.5));
+      var shf=(1-0.68*sh)*zshade;
+      r*=shf; g*=shf; b*=shf;
+      // per-strand tonal fingerprint + dark seam where this strand
+      // passes over (or under) its neighbour, so layers stay readable
+      var sidW=winF[idx];
+      if(sidW>=0){
+        r*=sTintR[sidW]; g*=sTintG[sidW]; b*=sTintB[sidW];
+        if((x<DW-1&&winF[idx+1]!==sidW)||(y<DH-1&&winF[idx+DW]!==sidW)){
+          r*=LP.seam; g*=LP.seam; b*=LP.seam;
+        }
+      }
+      // cartoon finish: exposure lift + saturation boost
+      r*=LP.exp; g*=LP.exp; b*=LP.exp;
+      var lumF=r*0.34+g*0.5+b*0.16;
+      r=lumF+(r-lumF)*LP.sat; g=lumF+(g-lumF)*LP.sat; b=lumF+(b-lumF)*LP.sat;
+      data[o]=r; data[o+1]=g; data[o+2]=b;
+      var al=(d-0.62)/0.45;
+      data[o+3]=Math.max(0,Math.min(1,al))*255;
+    }
+  }
+  octx.putImageData(img,0,0);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(offc,0,0,W,H);
+  ctx.globalCompositeOperation='source-over';
+}
+function resize(){
+  var r=stage.getBoundingClientRect();
+  var dpr=Math.min(window.devicePixelRatio||1,1.5);
+  W=r.width; H=r.height;
+  halfW=Math.max(32,Math.min(92,W*0.115));
+  cv.width=Math.max(2,Math.round(W*dpr));
+  cv.height=Math.max(2,Math.round(H*dpr));
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#050505'; ctx.fillRect(0,0,W,H);
+  allocField();
+}
+var lastT=0,quality=0,frameAccum=0,frameCount=0;
+function frame(t){
+  requestAnimationFrame(frame);
+  var rawMs=(t-lastT)||16.6;
+  var dt=Math.min(0.033,rawMs/1000); lastT=t;
+  simT+=dt;
+  // aura grows 0->78px in 0.1s on press, holds, shrinks 78->0 in 0.1s on release
+  if(down)auraR=Math.min(78,auraR+dt*780);
+  else auraR=Math.max(0,auraR-dt*780);
+  // occasionally shed a droplet cluster off the flank; the current reels it back
+  shedT+=dt;
+  if(shedT>2.8){
+    shedT=0;
+    for(var tries=0;tries<24;tries++){
+      var ci=(Math.random()*N)|0;
+      patternAt(modeTo,ci,py[ci]);
+      var cdx=px[ci]-_pcx;
+      if(Math.abs(cdx)>_phw*0.45&&py[ci]>80&&py[ci]<H-120){
+        var sgn=cdx>0?1:-1;
+        for(var cj=0;cj<N;cj++){
+          var ex=px[cj]-px[ci], ey=py[cj]-py[ci];
+          if(ex*ex+ey*ey<676){vx[cj]+=sgn*250;vy[cj]+=50;}
+        }
+        break;
+      }
+    }
+  }
+  substep(dt);
+  render();
+}
+document.querySelectorAll('#menu button').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    litMode=parseInt(btn.dataset.m,10);
+    document.querySelectorAll('#menu button').forEach(function(b){b.classList.remove('on');});
+    btn.classList.add('on');
+  });
+});
+window.addEventListener('resize',resize);
+resize();
+refreshStrands();
+prefill();
+// warm-up: settle the braid for 2 sim-seconds before first paint so the
+// ribbon is already fully formed (shape + lighting) on load
+for(var wi=0;wi<120;wi++){simT+=1/60; substep(1/60);}
+render(); render(); render();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
+"#
+}
+
+pub fn http_response(body: str) -> str {
+    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${std.bytes.of_str(body).len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn answer(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let _ = std.sys.Net.recv_upto(client, mut rx, 8192)?
+    let request = rx.to_str()?
+    std.sys.Net.send(client, http_response(page_html()))?
+}
+
+pub fn serve(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    loop {
+        let client = std.sys.Net.accept(listener)?
+        let _ = try {
+            answer(move client)?
+            ()
+        } catch {
+            std.sys.IoError { .. } => (),
+            std.Malformed { .. } => (),
+        }
+    }
+}
+
+pub fn port() -> u64 needs { std.sys.Env } {
+    let text = std.sys.Env.var("PORT") ?? "8107"
+    let n = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 8107, std.Overflow {} => 8107 }
+    if n == 0 || n > 65535 { 8107 } else { n }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+    let p = port()
+    std.sys.Stdio.eprintln("proto ribbon: serving on http://localhost:$p")
+    try {
+        serve(p.to_u16())?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

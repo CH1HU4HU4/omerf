@@ -1,0 +1,245 @@
+namespace proto_flock
+
+/// Prototype 04 "flock": ~850 boids with a spatial-hash neighbour grid.
+/// The cursor is a predator; holding it scatters food the flock mobbs.
+/// Run: `blood run prototypes/flock.blood` (PORT env overrides 8104).
+pub fn page_html() -> str {
+    r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omer — 04 flock</title>
+<style>
+*{box-sizing:border-box}
+html{background:#050505}
+body{margin:0;min-height:100vh;background:#050505;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;grid-template-columns:minmax(300px,48rem) 1fr;height:100vh;overflow:hidden}
+aside{padding:1.75rem 0 1rem 2rem;overflow:hidden}
+.root{font-size:1.7rem;letter-spacing:-.02em}
+.row{color:#a1a1aa;font-size:1.15rem;padding:.65rem 0}
+.row .sign{color:#f4f4f5;margin-right:.8rem}
+.row.dim{color:#52525b}
+main{position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:none}
+.cap{position:absolute;right:1rem;bottom:.8rem;color:#e4e4e7;font-size:.72rem;letter-spacing:.08em;pointer-events:none;background:rgba(5,5,5,.55);padding:.35rem .6rem;border:1px solid #27272a}
+@media (max-width:900px){body{grid-template-columns:1fr;height:auto;overflow:visible}main{height:60vh;min-height:320px}aside{padding-right:2rem}}
+</style>
+</head>
+<body>
+<aside>
+<div class="root"><span class="sign">-</span> omer</div>
+<div style="margin-top:2.25rem">
+<div class="row"><span class="sign">+</span>greytext</div>
+<div class="row"><span class="sign">+</span>songillion</div>
+<div class="row"><span class="sign">+</span>lyme</div>
+<div class="row dim"><span class="sign">+</span>homemadeaccess</div>
+<div class="row dim"><span class="sign">+</span>flashy</div>
+<div class="row dim"><span class="sign">+</span>snakemmo</div>
+<div class="row dim"><span class="sign">+</span>clia</div>
+<div class="row dim"><span class="sign">+</span>haltasi</div>
+</div>
+</aside>
+<main id="stage">
+<canvas id="c"></canvas>
+<div class="cap">04 · FLOCK — cursor = predator · hold to scatter food</div>
+</main>
+<script>
+(function(){
+var cv=document.getElementById('c'), ctx=cv.getContext('2d'), stage=document.getElementById('stage');
+var W=0,H=0;
+function resize(){
+  var r=stage.getBoundingClientRect();
+  var dpr=Math.min(window.devicePixelRatio||1,2);
+  W=r.width; H=r.height;
+  cv.width=Math.max(2,Math.round(W*dpr));
+  cv.height=Math.max(2,Math.round(H*dpr));
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#050505'; ctx.fillRect(0,0,W,H);
+}
+// ---- boids in typed arrays + a rebuilt-each-frame spatial hash ----
+var N=window.innerWidth<900?420:850;
+var px=new Float32Array(N), py=new Float32Array(N);
+var vx=new Float32Array(N), vy=new Float32Array(N);
+var foods=[]; // {x,y}
+var mx=9999,my=9999,down=false,touched=false,shockX=0,shockY=0,shockT=99;
+function seedFlock(){
+  for(var i=0;i<N;i++){
+    px[i]=Math.random()*Math.max(2,W); py[i]=Math.random()*Math.max(2,H);
+    var a=Math.random()*6.283;
+    vx[i]=Math.cos(a)*2; vy[i]=Math.sin(a)*2;
+  }
+}
+var CELL=44, grid=new Map();
+function cellKey(x,y){return ((x/CELL)|0)+((y/CELL)|0)*4096;}
+function rebuild(){
+  grid.clear();
+  for(var i=0;i<N;i++){
+    var k=cellKey(px[i],py[i]);
+    var a=grid.get(k);
+    if(!a){a=[];grid.set(k,a);}
+    a.push(i);
+  }
+}
+function stepBoids(){
+  rebuild();
+  var i,j,cx,cy;
+  for(i=0;i<N;i++){
+    var x=px[i],y=py[i];
+    var sx=0,sy=0,ax=0,ay=0,gx=0,gy=0,cnt=0;
+    cx=(x/CELL)|0; cy=(y/CELL)|0;
+    for(var gy2=cy-1;gy2<=cy+1;gy2++)for(var gx2=cx-1;gx2<=cx+1;gx2++){
+      var arr=grid.get(gx2+gy2*4096);
+      if(!arr)continue;
+      for(var q=0;q<arr.length;q++){
+        j=arr[q]; if(j===i)continue;
+        var dx=x-px[j],dy=y-py[j],d2=dx*dx+dy*dy;
+        if(d2<2704){
+          cnt++; ax+=vx[j]; ay+=vy[j]; gx+=px[j]; gy+=py[j];
+          if(d2<324&&d2>0.01){var w=1-Math.sqrt(d2)/18;sx+=dx*w;sy+=dy*w;}
+        }
+      }
+    }
+    var fx=sx*0.22, fy=sy*0.22;
+    if(cnt>0){
+      fx+=(ax/cnt-vx[i])*.06; fy+=(ay/cnt-vy[i])*.06;
+      fx+=((gx/cnt)-x)*.0005; fy+=((gy/cnt)-y)*.0005;
+    }
+    // soft walls pull everyone home
+    var M=84;
+    if(x<M)fx+=(M-x)*.01; if(x>W-M)fx-=(x-(W-M))*.01;
+    if(y<M)fy+=(M-y)*.01; if(y>H-M)fy-=(y-(H-M))*.01;
+    // predator cursor
+    var pdx=x-mx,pdy=y-my,pd2=pdx*pdx+pdy*pdy;
+    if(pd2<9025&&pd2>0.01){var pd=Math.sqrt(pd2);var pw=(1-pd/95)*1.1;fx+=pdx/pd*pw;fy+=pdy/pd*pw;}
+    // mob the nearest food crumb
+    var best=-1,bd2=90000;
+    for(var f=0;f<foods.length;f++){
+      var fdx=foods[f].x-x,fdy=foods[f].y-y,fd2=fdx*fdx+fdy*fdy;
+      if(fd2<bd2){bd2=fd2;best=f;}
+    }
+    if(best>=0&&bd2<28900){
+      var fd=Math.sqrt(bd2)+.001;
+      fx+=(foods[best].x-x)/fd*.1; fy+=(foods[best].y-y)/fd*.1;
+      if(bd2<110){foods.splice(best,1);}
+    }
+    // shockwave ring from clicks
+    if(shockT<0.9){
+      var sdx=x-shockX,sdy=y-shockY,sd=Math.sqrt(sdx*sdx+sdy*sdy)+.001;
+      var ring=shockT*620;
+      var wv=Math.exp(-Math.abs(sd-ring)*.035)*(1-shockT)*3.2;
+      fx+=sdx/sd*wv; fy+=sdy/sd*wv;
+    }
+    vx[i]+=fx; vy[i]+=fy;
+    var sp=Math.sqrt(vx[i]*vx[i]+vy[i]*vy[i]);
+    var lo=1.5,hi=2.8;
+    if(sp>hi){vx[i]*=hi/sp;vy[i]*=hi/sp;}
+    else if(sp<lo&&sp>0.001){vx[i]*=lo/sp;vy[i]*=lo/sp;}
+    px[i]+=vx[i]; py[i]+=vy[i];
+  }
+}
+function draw(){
+  ctx.fillStyle='#050505';
+  ctx.fillRect(0,0,W,H);
+  // food glows first, under the birds
+  ctx.fillStyle='rgba(250,204,21,0.9)';
+  for(var f=0;f<foods.length;f++){ctx.beginPath();ctx.arc(foods[f].x,foods[f].y,1.8,0,6.283);ctx.fill();}
+  // every bird is one filled dart in a single batched path
+  ctx.fillStyle='rgba(255,255,255,0.92)';
+  ctx.beginPath();
+  for(var i=0;i<N;i++){
+    var sp=Math.sqrt(vx[i]*vx[i]+vy[i]*vy[i])+0.001;
+    var tx=vx[i]/sp,ty=vy[i]/sp;
+    var qx=-ty,qy=tx;
+    ctx.moveTo(px[i]+tx*4.6,py[i]+ty*4.6);
+    ctx.lineTo(px[i]-tx*3+qx*1.7,py[i]-ty*3+qy*1.7);
+    ctx.lineTo(px[i]-tx*3-qx*1.7,py[i]-ty*3-qy*1.7);
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+// ---- interaction ----
+function toPanel(e){
+  var r=cv.getBoundingClientRect();
+  return {x:e.clientX-r.left,y:e.clientY-r.top};
+}
+cv.addEventListener('pointermove',function(e){
+  touched=true;
+  var p=toPanel(e); mx=p.x; my=p.y;
+  if(down&&foods.length<260){
+    foods.push({x:p.x+(Math.random()-.5)*22,y:p.y+(Math.random()-.5)*22});
+  }
+});
+cv.addEventListener('pointerdown',function(e){
+  touched=true; down=true;
+  var p=toPanel(e); mx=p.x; my=p.y;
+  shockX=p.x; shockY=p.y; shockT=0;
+  foods.push({x:p.x,y:p.y});
+});
+window.addEventListener('pointerup',function(){down=false});
+function frame(t){
+  requestAnimationFrame(frame);
+  shockT+=1/60;
+  if(!touched){
+    mx=W/2+Math.cos(t*.00037)*W*.32;
+    my=H/2+Math.sin(t*.00053)*H*.30;
+    if((t|0)%2600<17&&foods.length<40){
+      foods.push({x:W/2+Math.cos(t*.0011)*W*.3,y:H/2+Math.sin(t*.0017)*H*.28});
+    }
+  }
+  stepBoids();
+  draw();
+}
+window.addEventListener('resize',function(){resize();});
+resize(); seedFlock();
+ctx.fillStyle='#050505'; ctx.fillRect(0,0,W,H);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
+"#
+}
+
+pub fn http_response(body: str) -> str {
+    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${std.bytes.of_str(body).len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn answer(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let _ = std.sys.Net.recv_upto(client, mut rx, 8192)?
+    let request = rx.to_str()?
+    std.sys.Net.send(client, http_response(page_html()))?
+}
+
+pub fn serve(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    loop {
+        let client = std.sys.Net.accept(listener)?
+        let _ = try {
+            answer(move client)?
+            ()
+        } catch {
+            std.sys.IoError { .. } => (),
+            std.Malformed { .. } => (),
+        }
+    }
+}
+
+pub fn port() -> u64 needs { std.sys.Env } {
+    let text = std.sys.Env.var("PORT") ?? "8104"
+    let n = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 8104, std.Overflow {} => 8104 }
+    if n == 0 || n > 65535 { 8104 } else { n }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+    let p = port()
+    std.sys.Stdio.eprintln("proto flock: serving on http://localhost:$p")
+    try {
+        serve(p.to_u16())?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

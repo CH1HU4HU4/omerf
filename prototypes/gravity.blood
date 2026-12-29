@@ -1,0 +1,215 @@
+namespace proto_gravity
+
+/// Prototype 02 "gravity": 120k WebGL particles in a spiral galaxy.
+/// The cursor is a second sun; clicking fires a shockwave through it.
+/// Run: `blood run prototypes/gravity.blood` (PORT env overrides 8102).
+pub fn page_html() -> str {
+    r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omer — 02 gravity</title>
+<style>
+*{box-sizing:border-box}
+html{background:#050505}
+body{margin:0;min-height:100vh;background:#050505;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;grid-template-columns:minmax(300px,48rem) 1fr;height:100vh;overflow:hidden}
+aside{padding:1.75rem 0 1rem 2rem;overflow:hidden}
+.root{font-size:1.7rem;letter-spacing:-.02em}
+.row{color:#a1a1aa;font-size:1.15rem;padding:.65rem 0}
+.row .sign{color:#f4f4f5;margin-right:.8rem}
+.row.dim{color:#52525b}
+main{position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:none}
+.cap{position:absolute;right:1rem;bottom:.8rem;color:#e4e4e7;font-size:.72rem;letter-spacing:.08em;pointer-events:none;background:rgba(5,5,5,.55);padding:.35rem .6rem;border:1px solid #27272a}
+@media (max-width:900px){body{grid-template-columns:1fr;height:auto;overflow:visible}main{height:60vh;min-height:320px}aside{padding-right:2rem}}
+</style>
+</head>
+<body>
+<aside>
+<div class="root"><span class="sign">-</span> omer</div>
+<div style="margin-top:2.25rem">
+<div class="row"><span class="sign">+</span>greytext</div>
+<div class="row"><span class="sign">+</span>songillion</div>
+<div class="row"><span class="sign">+</span>lyme</div>
+<div class="row dim"><span class="sign">+</span>homemadeaccess</div>
+<div class="row dim"><span class="sign">+</span>flashy</div>
+<div class="row dim"><span class="sign">+</span>snakemmo</div>
+<div class="row dim"><span class="sign">+</span>clia</div>
+<div class="row dim"><span class="sign">+</span>haltasi</div>
+</div>
+</aside>
+<main id="stage">
+<canvas id="c"></canvas>
+<div class="cap">02 · GRAVITY — your cursor is a sun · click detonates it</div>
+</main>
+<script>
+(function(){
+var cv=document.getElementById('c'), stage=document.getElementById('stage');
+var gl=cv.getContext('webgl',{antialias:false,alpha:false});
+if(!gl){document.querySelector('.cap').textContent='02 · GRAVITY — WebGL unavailable in this browser';return;}
+function sh(type,src){var s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s;}
+function prog(vs,fs){var p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);return p;}
+var fadeP=prog(
+ 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}',
+ 'precision mediump float;void main(){gl_FragColor=vec4(vec3(.02,.02,.025),.22);}');
+var ptP=prog([
+'attribute vec4 a;',
+'uniform float uT,uAsp,uScale,uShock,uShockT;',
+'uniform vec2 uMouse;',
+'varying float vB,vHeat;',
+'void main(){',
+' float rr=length(a.xy);',
+' float ang=atan(a.y,a.x)+uT*.55/(rr*2.4+.38);',
+' vec3 p=vec3(cos(ang)*rr,sin(ang)*rr,0.);',
+' p.y*=.40; p.x*=.92;',
+' vec2 toM=uMouse-p.xy; float dm=length(toM)+.0001;',
+' p.xy+=toM/dm*.16*exp(-dm*1.8);',
+' float ring=uShockT*2.0;',
+' float w=exp(-abs(dm-ring)*7.)*uShock*exp(-uShockT*1.7);',
+' p.xy+=toM/dm*w*.30;',
+' float tw=.6+.4*sin(uT*2.6+a.z*43.);',
+' vB=tw*exp(-rr*1.5)+.06;',
+' vHeat=clamp(1.15-rr*1.3+a.w*.12,0.,1.);',
+' float fit=clamp(1./uAsp,.62,1.);',
+' gl_Position=vec4(p.x*fit*.88,p.y*.88,0.,1.);',
+' float ps=a.w*uScale*tw/(1.+rr*1.1)+uShock*w*7.;',
+' gl_PointSize=clamp(ps,1.,26.);',
+'}'].join('\n'),
+[
+'precision mediump float;',
+'varying float vB,vHeat;',
+'void main(){',
+' float d=length(gl_PointCoord-vec2(.5));',
+' float a=smoothstep(.5,.04,d)*vB*.48;',
+' vec3 cool=vec3(.55,.62,.78);',
+' vec3 warm=vec3(1.,.94,.82);',
+' gl_FragColor=vec4(mix(cool,warm,vHeat)*a,a);',
+'}'].join('\n'));
+// ---- galaxy seed: 3 spiral arms, dense bright core ----
+var COUNT=window.innerWidth<900?50000:120000;
+var data=new Float32Array(COUNT*4);
+for(var i=0;i<COUNT;i++){
+  var rad=Math.pow(Math.random(),.62)*1.18;
+  var arm=(i%3)*2.094;
+  var ang=arm+rad*2.35+(Math.random()+Math.random()-1)*.34;
+  var core=Math.random()<.07;
+  if(core){rad=Math.random()*.16;ang=Math.random()*6.283;}
+  data[i*4]=Math.cos(ang)*rad;
+  data[i*4+1]=Math.sin(ang)*rad;
+  data[i*4+2]=Math.random();
+  data[i*4+3]=.7+Math.pow(Math.random(),3)*2.6+(core?.35:0);
+}
+var buf=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+var quad=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+var aPos=gl.getAttribLocation(fadeP,'a');
+var aSeed=gl.getAttribLocation(ptP,'a');
+var uT=gl.getUniformLocation(ptP,'uT'),uAsp=gl.getUniformLocation(ptP,'uAsp'),
+    uScale=gl.getUniformLocation(ptP,'uScale'),uMouse=gl.getUniformLocation(ptP,'uMouse'),
+    uShock=gl.getUniformLocation(ptP,'uShock'),uShockT=gl.getUniformLocation(ptP,'uShockT');
+// ---- interaction: cursor = gravity well, click = supernova ----
+var mx=10,my=10,smx=10,smy=10,touched=false,shock=0,shockT=99,last=0;
+function setMouse(e){
+  touched=true;
+  var r=cv.getBoundingClientRect();
+  var asp=r.width/Math.max(1,r.height);
+  var fit=Math.max(.62,Math.min(1,1/asp));
+  mx=((e.clientX-r.left)/r.width*2-1)/(fit*.88);
+  my=-((e.clientY-r.top)/r.height*2-1)/.88;
+}
+cv.addEventListener('pointermove',setMouse);
+cv.addEventListener('pointerdown',function(e){setMouse(e);shock=1;shockT=0;});
+function resize(){
+  var r=stage.getBoundingClientRect();
+  var dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=Math.max(2,Math.round(r.width*dpr));
+  cv.height=Math.max(2,Math.round(r.height*dpr));
+  gl.viewport(0,0,cv.width,cv.height);
+}
+window.addEventListener('resize',resize); resize();
+gl.disable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND);
+function frame(t){
+  requestAnimationFrame(frame);
+  var dt=Math.min(.05,(t-last)/1000||.016); last=t;
+  var asp=cv.width/Math.max(1,cv.height);
+  if(!touched){var fitv=Math.max(.62,Math.min(1,1/Math.max(.001,asp)));mx=Math.cos(t*.00031)*.8/(fitv*.88);my=Math.sin(t*.00047)*.62;}
+  smx+=(mx-smx)*.08; smy+=(my-smy)*.08;
+  shockT+=dt;
+  // fade pass: translucent black over the last frame makes trails
+  gl.useProgram(fadeP);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos,2,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  // particle pass: additive points
+  gl.useProgram(ptP);
+  gl.blendFunc(gl.ONE,gl.ONE);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.enableVertexAttribArray(aSeed);
+  gl.vertexAttribPointer(aSeed,4,gl.FLOAT,false,0,0);
+  gl.uniform1f(uT,t/1000);
+  gl.uniform1f(uAsp,asp);
+  gl.uniform1f(uScale,cv.height*.0075);
+  gl.uniform2f(uMouse,smx,smy);
+  gl.uniform1f(uShock,shock);
+  gl.uniform1f(uShockT,shockT);
+  gl.drawArrays(gl.POINTS,0,COUNT);
+}
+gl.clearColor(.02,.02,.025,1); gl.clear(gl.COLOR_BUFFER_BIT);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
+"#
+}
+
+pub fn http_response(body: str) -> str {
+    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${std.bytes.of_str(body).len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn answer(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let _ = std.sys.Net.recv_upto(client, mut rx, 8192)?
+    let request = rx.to_str()?
+    std.sys.Net.send(client, http_response(page_html()))?
+}
+
+pub fn serve(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    loop {
+        let client = std.sys.Net.accept(listener)?
+        let _ = try {
+            answer(move client)?
+            ()
+        } catch {
+            std.sys.IoError { .. } => (),
+            std.Malformed { .. } => (),
+        }
+    }
+}
+
+pub fn port() -> u64 needs { std.sys.Env } {
+    let text = std.sys.Env.var("PORT") ?? "8102"
+    let n = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 8102, std.Overflow {} => 8102 }
+    if n == 0 || n > 65535 { 8102 } else { n }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+    let p = port()
+    std.sys.Stdio.eprintln("proto gravity: serving on http://localhost:$p")
+    try {
+        serve(p.to_u16())?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}
