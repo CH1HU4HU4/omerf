@@ -714,7 +714,7 @@ pub fn home_page() -> str {
         for p in f.projects {
             rows.push("<details>\n<summary><span class=\"sign\"></span><span>${p.name}</span></summary>\n<div class=\"body\"><div class=\"exp\">${p.blurb}<div class=\"links\"><a class=\"lnk\" href=\"${p.url}\" target=\"_blank\" rel=\"noopener\">visit ↗</a></div></div></div>\n</details>\n")
         }
-        folders_html.push("<details class=\"folder\">\n<summary><span class=\"sign\"></span><span>${f.name}</span></summary>\n<div class=\"body\"><nav>\n$rows</nav></div>\n</details>\n")
+        folders_html.push("<details class=\"folder\" open>\n<summary><span class=\"sign\"></span><span>${f.name}</span></summary>\n<div class=\"body\"><nav>\n$rows</nav></div>\n</details>\n")
     }
     home_shell("<details class=\"root\" open>\n<summary><span class=\"sign\"></span><span>omer</span></summary>\n<div class=\"body\"><nav>\n$folders_html</nav></div>\n</details>")
 }
@@ -813,7 +813,7 @@ test "home gives every project its own dropdown under omer" {
     assert html.contains("var litMode=4;")
     assert html.contains("<span>ai might kill everyone</span>")
     assert html.contains("<span>building stuff w/ ai</span>")
-    assert html.contains("<details class=\"folder\">")
+    assert html.contains("<details class=\"folder\" open>")
     for proj in projects() {
         assert html.contains("<summary><span class=\"sign\"></span><span>${proj.name}</span></summary>")
         assert html.contains(proj.url)
