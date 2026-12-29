@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clia</title>
+<style>
+*{box-sizing:border-box}
+html{background:#050505;scrollbar-color:#3f3f46 #050505;scrollbar-gutter:stable}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#050505}
+::-webkit-scrollbar-thumb{background:#27272a;border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:#3f3f46}
+body{margin:0;min-height:100vh;background:#050505;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;place-items:start start;padding:1.75rem 2rem 1rem}
+.col{width:min(57.6rem,100%)}
+h1{font-size:1.25rem;letter-spacing:-.02em;font-weight:400;margin:0}
+details summary{list-style:none;cursor:pointer;display:flex;justify-content:flex-start;gap:.8rem;align-items:center;padding:.65rem 0;color:#a1a1aa;font-size:1.15rem;user-select:none}
+details summary::-webkit-details-marker{display:none}
+details summary:hover{color:#fff}
+details[open]>summary{color:#fff}
+.sign{color:#f4f4f5;font-size:1rem;line-height:1}
+.sign::before{content:"+"}
+details[open]>summary .sign::before{content:"-"}
+details.closing>summary .sign::before{content:"+"}
+details::details-content{display:block;height:auto;opacity:1}
+.body{overflow:hidden;contain:layout paint}
+details:not([open])>.body{height:0;opacity:0}
+.exp,.body>nav{transition:transform .2s cubic-bezier(.42,0,.58,1)}
+details:not([open]) .body>*{transform:translateY(-100%)}
+details.closing:not(.root) .body>*{transform:translateY(-100%)}
+details.root>.body{transition:opacity .2s cubic-bezier(.42,0,.58,1)}
+.root>summary{padding:0;color:#fff;font-size:1.7rem;letter-spacing:-.02em}
+.root>summary .sign{color:#f4f4f5}
+nav{margin-top:2.25rem}
+details.folder>summary{padding-left:1.75rem;color:#e4e4e7}
+.folder nav{margin-top:.65rem}
+.folder details>summary{padding-left:3.5rem}
+.folder .exp{padding-left:5.25rem}
+.exp{padding:0 0 .9rem;color:#a1a1aa;font-size:1.05rem;line-height:1.55}
+.links{display:inline;margin-left:.6rem}
+.lnk,.visit{color:#fff;text-decoration:none}
+.back{display:inline-block;margin-bottom:3.5rem;color:#a1a1aa;text-decoration:none;font-size:.9rem}
+.back:hover{color:#fff}
+.detail h1{margin:0 0 .75rem}
+.detail p{margin:0 0 1.75rem;color:#a1a1aa;font-size:.9rem;line-height:1.65}
+body.home{grid-template-columns:minmax(300px,57.6rem) 1fr;height:100vh;overflow:hidden;align-items:stretch;justify-items:stretch;padding-left:0}
+body.home .col{height:100vh;overflow-y:auto;scrollbar-gutter:stable;padding-right:1rem;padding-left:2rem;direction:rtl}
+body.home .col>*{direction:ltr}
+.stage{position:relative;min-width:0}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:auto}
+@media (max-width:900px){body.home{grid-template-columns:1fr;height:auto;overflow:visible}body.home .col{height:auto;overflow:visible}.stage{height:60vh;min-height:320px}}
+</style>
+</head>
+<body>
+<main class="col">
+<a class="back" href="/">← back</a>
+<div class="detail"><h1>clia</h1><p>skill to turn any product into a cli usable by coding agents</p><a class="visit" href="https://cliaskill.vercel.app" target="_blank" rel="noopener">visit website ↗</a></div>
+</main>
+<script>
+(function(){
+if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){return}
+if(window.requestIdleCallback){requestIdleCallback(function(){document.querySelectorAll('details:not([open])>.body').forEach(function(b){b.style.opacity='1';void b.offsetHeight;b.style.opacity=''})})}
+document.querySelectorAll('details>summary').forEach(function(s){
+s.addEventListener('click',function(e){
+var d=s.parentElement;
+var body=d.querySelector(':scope>.body');
+if(!body){return}
+e.preventDefault();
+var ease='cubic-bezier(.42,0,.58,1)';
+function clearSibs(){(d._sibs||[]).forEach(function(x){x.style.transition='';x.style.transform=''});d._sibs=[]}
+function settle(){
+if(d._timer){clearTimeout(d._timer);d._timer=null}
+clearSibs();
+if(d.classList.contains('closing')){d.classList.remove('closing');d.removeAttribute('open')}
+body.style.opacity=''
+delete d.dataset.animating;
+d.classList.remove('animating');
+}
+if(d.classList.contains('animating')){settle()}
+var myToken=(d._token=(d._token||0)+1);
+d.dataset.animating='1';
+d.classList.add('animating');
+var sibs=[];
+var nx=d.nextElementSibling;
+while(nx){sibs.push(nx);nx=nx.nextElementSibling}
+d._sibs=sibs;
+function flipTo(x,fromY,toY){
+x.style.transition='transform 200ms '+ease;
+x.style.transform='translateY('+fromY+'px)';
+void x.offsetHeight;
+x.style.transform='translateY('+toY+'px)';
+}
+function done(){
+if(d._token!==myToken){return}
+clearSibs();
+delete d.dataset.animating;
+d.classList.remove('animating');
+d._timer=null;
+}
+if(d.classList.contains('root')){
+if(d.hasAttribute('open')){
+d.classList.add('closing');
+body.style.opacity='0';
+d._timer=setTimeout(function(){
+if(d._token!==myToken){return}
+d.removeAttribute('open');
+d.classList.remove('closing');
+body.style.opacity='';
+done();
+},210);
+}else{
+d.setAttribute('open','');
+body.style.opacity='0';
+void body.offsetHeight;
+body.style.opacity='1';
+d._timer=setTimeout(function(){
+if(d._token!==myToken){return}
+body.style.opacity='';
+done();
+},210);
+}
+}else if(d.hasAttribute('open')){
+var h=body.getBoundingClientRect().height;
+d.classList.add('closing');
+sibs.forEach(function(x){flipTo(x,0,-h)});
+d._timer=setTimeout(function(){
+if(d._token!==myToken){return}
+d.removeAttribute('open');
+d.classList.remove('closing');
+done();
+},210);
+}else{
+var before=sibs.map(function(x){return x.getBoundingClientRect().top});
+d.setAttribute('open','');
+sibs.forEach(function(x,i){
+var dy=before[i]-x.getBoundingClientRect().top;
+if(dy){flipTo(x,dy,0)}
+});
+d._timer=setTimeout(done,210);
+}
+});
+});
+})();
+</script>
+</body>
+</html>
