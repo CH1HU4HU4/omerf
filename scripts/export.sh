@@ -13,4 +13,5 @@ for slug in $(grep -o 'slug: "[^"]*"' main.blood | cut -d'"' -f2); do
   mkdir -p "public/p/$slug"
   curl -fsS "$BASE/p/$slug" -o "public/p/$slug/index.html"
 done
+cp avatar.jpg public/avatar.jpg
 echo "exported static site to public/"

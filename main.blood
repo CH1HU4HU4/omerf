@@ -77,6 +77,7 @@ details.closing:not(.root) .body>*{transform:translateY(-100%)}
 details.root>.body{transition:opacity .2s cubic-bezier(.42,0,.58,1)}
 .root>summary{padding:0;color:#fff;font-size:1.7rem;letter-spacing:-.02em}
 .root>summary .sign{color:#f4f4f5}
+.who{width:2rem;height:2rem;object-fit:cover}
 nav{margin-top:2.25rem}
 details.folder>summary{padding-left:1.75rem;color:#e4e4e7;font-size:1.45rem}
 details.folder>summary .sign{font-size:1.3rem}
@@ -697,12 +698,12 @@ requestAnimationFrame(frame);
 
 /// The page shell: a narrow column on black around `body_html`.
 pub fn page(where: str, body_html: str) -> str {
-    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$where</title>\n<style>${css()}</style>\n</head>\n<body>\n<main class=\"col\">\n$body_html\n</main>\n${anim_script()}\n</body>\n</html>\n"
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$where</title>\n<link rel=\"icon\" href=\"/avatar.jpg\" type=\"image/jpeg\">\n<style>${css()}</style>\n</head>\n<body>\n<main class=\"col\">\n$body_html\n</main>\n${anim_script()}\n</body>\n</html>\n"
 }
 
 /// The home shell: dropdown column on the left, ribbon stage on the right.
 pub fn home_shell(body_html: str) -> str {
-    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>omer</title>\n<style>${css()}</style>\n</head>\n<body class=\"home\">\n<main class=\"col\">\n$body_html\n</main>\n<aside class=\"stage\" id=\"stage\"><canvas id=\"c\"></canvas></aside>\n${anim_script()}\n${ribbon_script()}\n</body>\n</html>\n"
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>omer</title>\n<link rel=\"icon\" href=\"/avatar.jpg\" type=\"image/jpeg\">\n<style>${css()}</style>\n</head>\n<body class=\"home\">\n<main class=\"col\">\n$body_html\n</main>\n<aside class=\"stage\" id=\"stage\"><canvas id=\"c\"></canvas></aside>\n${anim_script()}\n${ribbon_script()}\n</body>\n</html>\n"
 }
 
 /// The home screen: `omer` is the root folder — closed, only the headline shows.
@@ -717,7 +718,7 @@ pub fn home_page() -> str {
         }
         folders_html.push("<details class=\"folder\" open>\n<summary><span class=\"sign\"></span><span>${f.name}</span></summary>\n<div class=\"body\"><nav>\n$rows</nav></div>\n</details>\n")
     }
-    home_shell("<details class=\"root\" open>\n<summary><span class=\"sign\"></span><span>omer</span></summary>\n<div class=\"body\"><nav>\n$folders_html</nav></div>\n</details>")
+    home_shell("<details class=\"root\" open>\n<summary><span class=\"sign\"></span><img class=\"who\" src=\"/avatar.jpg\" alt=\"\"><span>omer</span></summary>\n<div class=\"body\"><nav>\n$folders_html</nav></div>\n</details>")
 }
 
 /// One project's screen: name, description, back, and visit in a new tab.
@@ -758,17 +759,31 @@ pub fn http_response(body: str) -> str {
     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${std.bytes.of_str(body).len()}\r\nConnection: close\r\n\r\n$body"
 }
 
+/// The HTTP response for the avatar JPEG bytes.
+pub fn image_response(bytes: Vec<u8>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.len()}\r\nConnection: close\r\n\r\n")
+    out.push_bytes(bytes.view_of())
+    out
+}
+
 /// Answer one connection, always closing `client` on exit.
-pub fn answer(move client: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+pub fn answer(move client: std.os.Fd) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     defer std.sys.Net.close_quiet(move client)
     let rx = std.bytes.Bytes.with_capacity(8192)
     let _ = std.sys.Net.recv_upto(client, mut rx, 8192)?
     let request = rx.to_str()?
-    std.sys.Net.send(client, http_response(page_for(request_path(request))))?
+    let path = request_path(request)
+    if path == "/avatar.jpg" {
+        let bytes = std.sys.Fs.read("avatar.jpg")?
+        std.sys.Net.send(client, image_response(bytes).view_of())?
+    } else {
+        std.sys.Net.send(client, http_response(page_for(path)))?
+    }
 }
 
 /// Serve `page_for` on localhost until accepting fails.
-pub fn serve(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+pub fn serve(port: u16) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     loop {
@@ -790,7 +805,7 @@ pub fn port() -> u64 needs { std.sys.Env } {
     if n == 0 || n > 65535 { 8000 } else { n }
 }
 
-pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let p = port()
     std.sys.Stdio.eprintln("personal: serving on http://localhost:$p")
     try {
@@ -808,7 +823,7 @@ test "home gives every project its own dropdown under omer" {
     assert html.contains("transition:transform")
     assert html.contains("translateY(-100%)")
     assert !html.contains(".animate(")
-    assert html.contains("<summary><span class=\"sign\"></span><span>omer</span></summary>")
+    assert html.contains("<summary><span class=\"sign\"></span><img class=\"who\" src=\"/avatar.jpg\" alt=\"\"><span>omer</span></summary>")
     assert !html.contains("page →")
     assert html.contains("<canvas id=\"c\">")
     assert html.contains("var litMode=4;")
@@ -832,7 +847,7 @@ test "detail page links out in a new tab and back home" {
 }
 
 test "routing sends projects, home, and misses correctly" {
-    assert page_for("/").contains("<summary><span class=\"sign\"></span><span>omer</span>")
+    assert page_for("/").contains("<span>omer</span>")
     assert page_for("/p/clia").contains("visit website")
     assert page_for("/p/nope").contains("404")
     assert page_for("/elsewhere").contains("404")
